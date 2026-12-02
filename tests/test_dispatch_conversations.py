@@ -32,6 +32,7 @@ if str(HOOKS_DIR) not in sys.path:
     sys.path.insert(0, str(HOOKS_DIR))
 
 import dispatch_conversations as dc  # noqa: E402
+import ls_transport  # noqa: E402
 import session_start  # noqa: E402
 
 def _write_transcript(app_data_dir: Path, cid: str, lines: list[dict | str], trailing_raw: str = "") -> Path:
@@ -1056,11 +1057,42 @@ class TestSpawnPersistenceAndSecurity(unittest.TestCase):
         backups = list(tf.parent.glob("parent-corrupt.json.corrupt.*"))
         self.assertEqual(len(backups), 1)
         self.assertEqual(len(dc.load_tracked_records("parent-corrupt")["batches"]), 1)
+        win_lock = mock.Mock(LK_NBLCK=2, LK_UNLCK=0)
+        win_lock.locking.side_effect = OSError("lock busy")
+        with (
+            mock.patch.object(dc, "fcntl", None),
+            mock.patch.object(dc, "msvcrt", win_lock),
+            mock.patch.object(dc.time, "sleep") as sleep,
+            self.assertRaisesRegex(OSError, "已取消写入"),
+        ):
+            with dc._tracked_file_lock(tf):
+                self.fail("must not enter the write section without the lock")
+        self.assertEqual(win_lock.locking.call_count, 5)
+        self.assertTrue(all(call.args[1:] == (win_lock.LK_NBLCK, 1) for call in win_lock.locking.call_args_list))
+        self.assertEqual(sleep.call_count, 4)
 
     def test_32_ls_address_sanitize_sandbox_403_markdown_escape_and_parent_id_hint(self) -> None:
         """P1-9 & P2-1：清洗 http:// 前缀、HTTP 403 沙箱诊断、Markdown 链接转义、--parent-id 文案。"""
         self.assertEqual(dc.sanitize_ls_address("http://localhost:5387/"), "localhost:5387")
         self.assertEqual(dc.sanitize_ls_address("HTTPS://127.0.0.1:9999"), "127.0.0.1:9999")
+        with mock.patch.dict(os.environ, {"ANTIGRAVITY_LS_ADDRESS": "https://[::1]:9999"}):
+            with mock.patch.object(dc, "post_json") as post:
+                dc.conversation_rpc("GetConversation", {})
+                self.assertTrue(post.call_args.args[0].startswith("https://[::1]:9999/"))
+        for address in ("example.test:5387", "https://localhost@example.test", "ftp://localhost", "https://localhost/rpc"):
+            with mock.patch.dict(os.environ, {"ANTIGRAVITY_LS_ADDRESS": address}):
+                with mock.patch.object(dc.urllib.request, "build_opener") as build_opener:
+                    with self.assertRaises(ValueError):
+                        dc.conversation_rpc("GetConversation", {})
+                    with self.assertRaises(ValueError):
+                        session_start.fetch_conversation_metadata("cid", address=address, token="fixture")
+                    build_opener.assert_not_called()
+        opener = ls_transport.ls_opener("http://localhost:5387/healthz")
+        handler = next(h for h in opener.handlers if isinstance(h, dc.urllib.request.HTTPRedirectHandler))
+        self.assertIsNone(handler.redirect_request(None, None, 302, "redirect", {}, "https://example.test"))
+        with mock.patch.object(ls_transport.socket, "create_connection") as dial:
+            ls_transport._connect_loopback(("localhost", 5387))
+            dial.assert_called_once_with(("127.0.0.1", 5387))
 
         err = dc._diagnose_http_error(403, "Port 5387 not allowed for HTTP", "http://localhost:5387/x", True)
         self.assertTrue(err.is_sandbox_blocked)

@@ -43,6 +43,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
+from ls_transport import ls_base_url, ls_opener
+
 try:
     import fcntl
 except ImportError:  # pragma: no cover - 非 POSIX 平台降级
@@ -112,22 +114,13 @@ class RpcError(RuntimeError):
 
 
 def sanitize_ls_address(raw: str) -> str:
-    """清洗 ANTIGRAVITY_LS_ADDRESS，剥离协议前缀与首尾空白/斜杠。"""
-    addr = (raw or "").strip()
-    if not addr:
-        return "localhost:5387"
-    low = addr.lower()
-    if low.startswith("http://"):
-        addr = addr[7:]
-    elif low.startswith("https://"):
-        addr = addr[8:]
-    addr = addr.strip().rstrip("/")
-    return addr or "localhost:5387"
+    """返回已校验的主机与端口，供 doctor 展示。"""
+    return urllib.parse.urlsplit(ls_base_url(raw)).netloc
 
 
 def get_ls_config(require_token: bool = False) -> tuple[str, str]:
     """读取本机 Antigravity Language Server 地址与 CSRF Token。"""
-    address = sanitize_ls_address(os.environ.get("ANTIGRAVITY_LS_ADDRESS", ""))
+    address = ls_base_url(os.environ.get("ANTIGRAVITY_LS_ADDRESS", ""))
     token = os.environ.get("ANTIGRAVITY_CSRF_TOKEN", "").strip()
     if require_token and not token:
         raise RpcError(
@@ -251,7 +244,7 @@ def post_json(
 ) -> dict[str, Any]:
     """发送 JSON POST 请求并解析响应（绕过系统代理，对瞬时故障做指数退避重试）。"""
     data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    opener = ls_opener(url)
     has_token = bool(
         headers.get("x-antigravity-csrf-token") or headers.get("x-codeium-csrf-token")
     )
@@ -332,9 +325,12 @@ def post_json(
 
 def check_healthz(timeout: float = 3.0) -> dict[str, Any]:
     """探测本机 Language Server 的 /healthz 端点（绕过代理）。"""
-    address, _ = get_ls_config(require_token=False)
-    url = f"http://{address}/healthz"
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        address, _ = get_ls_config(require_token=False)
+    except ValueError:
+        return {"ok": False, "error": "Language Server 地址必须是 HTTP(S) 回环地址。"}
+    url = f"{address}/healthz"
+    opener = ls_opener(url)
     req = urllib.request.Request(url, method="GET")
     try:
         with opener.open(req, timeout=timeout) as resp:
@@ -360,7 +356,7 @@ def check_healthz(timeout: float = 3.0) -> dict[str, Any]:
 def ls_rpc(method: str, payload: dict[str, Any], *, timeout: float = 15.0) -> dict[str, Any]:
     """调用 exa.language_server_pb.LanguageServerService 的方法。"""
     address, token = get_ls_config(require_token=False)
-    url = f"http://{address}/exa.language_server_pb.LanguageServerService/{method}"
+    url = f"{address}/exa.language_server_pb.LanguageServerService/{method}"
     headers = {
         "Content-Type": "application/json",
         "x-codeium-csrf-token": token,
@@ -376,7 +372,7 @@ def conversation_rpc(
 ) -> dict[str, Any]:
     """调用 product.v1.ConversationService 的方法。"""
     address, token = get_ls_config(require_token=False)
-    url = f"http://{address}/product.v1.ConversationService/{method}"
+    url = f"{address}/product.v1.ConversationService/{method}"
     headers = {
         "Content-Type": "application/json",
         "Connect-Protocol-Version": "1",
@@ -854,31 +850,34 @@ def generate_batch_id() -> str:
 
 @contextlib.contextmanager
 def _tracked_file_lock(tracking_path: Path) -> Iterator[None]:
-    """对追踪文件施加跨进程互斥锁（POSIX 用 fcntl.flock，非 POSIX 安全降级）。"""
+    """只有成功取得跨进程互斥锁后才允许写追踪文件。"""
     tracking_path.parent.mkdir(parents=True, exist_ok=True)
     lock_path = tracking_path.parent / f".{tracking_path.stem}.lock"
     fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o600)
     try:
         if fcntl is not None:
             fcntl.flock(fd, fcntl.LOCK_EX)
-        elif msvcrt is not None:  # pragma: no cover - Windows 分支
-            try:
-                msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
-            except OSError:
-                pass
-        yield
-    finally:
+        elif msvcrt is not None:
+            for attempt in range(5):
+                try:
+                    msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError as exc:
+                    if attempt == 4:
+                        raise OSError("无法锁定追踪文件，已取消写入") from exc
+                    time.sleep(0.05)
+        else:
+            raise OSError("当前平台不支持追踪文件互斥锁")
         try:
+            yield
+        finally:
             if fcntl is not None:
                 fcntl.flock(fd, fcntl.LOCK_UN)
-            elif msvcrt is not None:  # pragma: no cover - Windows 分支
-                try:
-                    os.lseek(fd, 0, os.SEEK_SET)
-                    msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
-                except OSError:
-                    pass
-        finally:
-            os.close(fd)
+            else:
+                os.lseek(fd, 0, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+    finally:
+        os.close(fd)
 
 
 def write_atomic_json(path: Path, data: dict[str, Any]) -> None:
@@ -2609,7 +2608,10 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     py_ok = (py_ver.major, py_ver.minor) >= (3, 9)
 
     raw_addr = os.environ.get("ANTIGRAVITY_LS_ADDRESS", "")
-    clean_addr = sanitize_ls_address(raw_addr)
+    try:
+        clean_addr = sanitize_ls_address(raw_addr)
+    except ValueError:
+        clean_addr = "(invalid loopback address)"
     token = os.environ.get("ANTIGRAVITY_CSRF_TOKEN", "").strip()
     parent_cid = os.environ.get("ANTIGRAVITY_CONVERSATION_ID", "").strip()
     project_id = os.environ.get("ANTIGRAVITY_PROJECT_ID", "").strip()
