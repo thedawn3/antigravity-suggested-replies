@@ -1,5 +1,10 @@
 # Antigravity Suggested Replies（建议回复与跨项目对话派发 v3.0.0）
 
+[![CI](https://github.com/thedawn3/antigravity-suggested-replies/actions/workflows/ci.yml/badge.svg)](https://github.com/thedawn3/antigravity-suggested-replies/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/thedawn3/antigravity-suggested-replies?label=Release&color=2563eb)](https://github.com/thedawn3/antigravity-suggested-replies/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-16a34a.svg)](./LICENSE)
+![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-3776ab.svg)
+
 基于 **Google Antigravity** 官方插件体系的轻量原生插件（零常驻 MCP 进程、零非官方 DOM 注入、仅依赖 Python 3.9+ 标准库）：
 
 1. **低打扰、反废话的原生建议卡片**：每轮实质性回复结束后，通过内置 `ask_question` 展示 2~4 个正交方向的下一步建议（第一人称祈使视角、实体锚定、交付闭环优先、连续跳过 2 轮自适应退避、多选互斥红线），并内置完整静音白名单（子代理、`/swarm`、派发子对话、`agy -p`/自动化/`/goal`、计划审阅态、前置澄清、一次性问答完结等）。

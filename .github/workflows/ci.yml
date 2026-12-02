@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.os }} / Python ${{ matrix.python-version }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            python-version: "3.9"
+          - os: ubuntu-latest
+            python-version: "3.11"
+          - os: ubuntu-latest
+            python-version: "3.12"
+          - os: ubuntu-latest
+            python-version: "3.13"
+          - os: macos-latest
+            python-version: "3.12"
+
+    steps:
+      - name: 检出仓库代码
+        uses: actions/checkout@v4
+
+      - name: 配置 Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: 校验 JSON 配置文件语法
+        run: |
+          python3 -c "import json; [json.load(open(p, encoding='utf-8')) for p in ('plugin.json', 'hooks.json')]"
+
+      - name: 执行 Python 语法编译检查
+        run: |
+          python3 -B -m py_compile scripts/dispatch_conversations.py hooks/session_start.py tests/test_dispatch_conversations.py
+
+      - name: 运行全部单元测试
+        run: |
+          python3 -B -m unittest discover -s tests -v
