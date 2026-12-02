@@ -46,6 +46,7 @@ ln -s /path/to/antigravity-suggested-replies ~/.gemini/config/plugins/suggested-
   - **Antigravity App / IDE / 交互式 `agy`**：完整支持原生 `ask_question` 卡片与子对话派发监听。
   - **非交互与自动化环境（`agy -p` / `--print`、`/schedule`、`/automation`、`/swarm`）**：规则自动静默不弹卡片，避免阻塞或污染输出。
 - **跨平台路径**：支持 macOS（APFS 大小写回退 + symlink 解析）、Linux 与 Windows（`file:///C:/...` URI 与 `C:/...` 正斜杠路径）；支持通过 `ANTIGRAVITY_APP_DATA_DIR` 指定数据目录（缺省回退 `~/.gemini/antigravity`）。
+  当前 CI 仅在 Linux 和 macOS 上运行，尚未验证 Windows 原生行为。
 
 ---
 

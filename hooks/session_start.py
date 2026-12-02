@@ -16,25 +16,14 @@ import json
 import os
 import sys
 import urllib.request
+from pathlib import Path
 from typing import Any
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+from ls_transport import ls_base_url, ls_opener
+
 SUPPRESS_TAG = "suppress-followup-card"
-DEFAULT_LS_ADDRESS = "localhost:5387"
 RPC_TIMEOUT_SECONDS = 2.0
-
-
-def sanitize_ls_address(raw: str) -> str:
-    """剥离协议前缀与尾随斜杠，避免拼出双重协议头。"""
-    addr = (raw or "").strip()
-    if not addr:
-        return DEFAULT_LS_ADDRESS
-    low = addr.lower()
-    if low.startswith("http://"):
-        addr = addr[7:]
-    elif low.startswith("https://"):
-        addr = addr[8:]
-    addr = addr.strip().rstrip("/")
-    return addr or DEFAULT_LS_ADDRESS
 
 
 def fetch_conversation_metadata(
@@ -45,7 +34,7 @@ def fetch_conversation_metadata(
     timeout: float = RPC_TIMEOUT_SECONDS,
 ) -> dict[str, Any]:
     """绕过代理调用本机 ConversationService/GetConversation 获取元数据。"""
-    url = f"http://{address}/product.v1.ConversationService/GetConversation"
+    url = f"{ls_base_url(address)}/product.v1.ConversationService/GetConversation"
     payload = json.dumps({"conversationId": conversation_id}, ensure_ascii=False).encode("utf-8")
     headers = {
         "Content-Type": "application/json",
@@ -53,7 +42,7 @@ def fetch_conversation_metadata(
         "x-antigravity-csrf-token": token,
     }
     req = urllib.request.Request(url, data=payload, headers=headers, method="POST")
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    opener = ls_opener(url)
     with opener.open(req, timeout=timeout) as resp:
         raw = resp.read().decode("utf-8", errors="replace").strip()
         if not raw:
@@ -119,7 +108,7 @@ def process_payload(payload: dict[str, Any]) -> dict[str, Any]:
     if not cid:
         return {}
     token = os.environ.get("ANTIGRAVITY_CSRF_TOKEN", "").strip()
-    address = sanitize_ls_address(os.environ.get("ANTIGRAVITY_LS_ADDRESS", ""))
+    address = os.environ.get("ANTIGRAVITY_LS_ADDRESS", "")
     metadata = fetch_conversation_metadata(
         cid,
         address=address,
