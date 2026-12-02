@@ -1,5 +1,7 @@
 # Antigravity Suggested Replies（建议回复与跨项目对话派发 v3.0.0）
 
+**简体中文** | [English](./README_EN.md)
+
 [![CI](https://github.com/thedawn3/antigravity-suggested-replies/actions/workflows/ci.yml/badge.svg)](https://github.com/thedawn3/antigravity-suggested-replies/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/thedawn3/antigravity-suggested-replies?label=Release&color=2563eb)](https://github.com/thedawn3/antigravity-suggested-replies/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-16a34a.svg)](./LICENSE)
@@ -7,7 +9,7 @@
 
 基于 **Google Antigravity** 官方插件体系的轻量原生插件（零常驻 MCP 进程、零非官方 DOM 注入、仅依赖 Python 3.9+ 标准库）：
 
-1. **低打扰、反废话的原生建议卡片**：每轮实质性回复结束后，通过内置 `ask_question` 展示 2~4 个正交方向的下一步建议（第一人称祈使视角、实体锚定、交付闭环优先、连续跳过 2 轮自适应退避、多选互斥红线），并内置完整静音白名单（子代理、`/swarm`、派发子对话、`agy -p`/自动化/`/goal`、计划审阅态、前置澄清、一次性问答完结等）。
+1. **低打扰、反废话的原生建议卡片**：每轮实质性回复结束后，通过内置 `ask_question` 展示 2~4 个正交方向的下一步建议（第一人称祈使视角、实体锚定、交付闭环优先、连续跳过 2 轮自适应退避、可组合路线优先多选与互斥红线），并内置完整静音白名单（子代理、`/swarm`、派发子对话、`agy -p`/自动化/`/goal`、计划审阅态、前置澄清、一次性问答完结等）。
 2. **跨项目 / 本项目子对话并行派发 + 双向 Handoff & Worktree 护栏**：经用户授权后两阶段校验并批量拉起独立对话，杜绝 `path_basename` 跨错仓库与同名项目静默误选；支持 `file_scope` / `non_goals` / `verify_cmd` / `objective_facts`、自动分配唯一 `ag-wt/<batch_id>-<idx>` 分支与四态 `verdict`（`DONE` / `DONE_WITH_CONCERNS` / `NEEDS_CONTEXT` / `BLOCKED`）结构化回传，并做本地只读 Git 提交核验。
 3. **插件级 `SessionStart` 双重防误触护栏**：`spawn` 写入不可变标签 `suppress-followup-card`，配合根目录 `hooks.json` 在子对话/子代理启动时自动注入高优先级系统护栏，防止长上下文或 `/compact` 后误弹卡片阻塞回收。
 4. **高容错后台 `watch` 与全生命周期运维**：增量解析大 `transcript.jsonl`、严格按最新 `USER_INPUT` 防跨轮串味、完整识别 `ERROR_MESSAGE` 与并行 `ask_question`、三元组防抖 + 启动宽限/停滞检测 + 404/瞬时网络故障隔离，提供 `status` / `watch` / `batches`（含 `--discover`） / `archive` / `doctor` 全套子命令。
@@ -56,6 +58,7 @@ ln -s /path/to/antigravity-suggested-replies ~/.gemini/config/plugins/suggested-
 - `hooks.json` + `hooks/session_start.py`：插件级 `SessionStart` 防误触护栏（超时 5s，异常静默降级 `{}`）
 - `rules/AGENTS.md`：始终生效的建议回复质量标准、静音白名单、退避与派发授权规则
 - `skills/dispatch-conversations/SKILL.md`：跨项目派发、并行独立性门禁、后台 `watch` 唤醒与四态验收手册
+- `scripts/ls_transport.py`：本机 Language Server 专用回环传输层（强制 HTTP(S) 回环地址校验、禁用代理与 30x 重定向、直拨回环防 DNS Rebinding）
 - `scripts/dispatch_conversations.py`：零依赖 Python 3.9+ 工具（`list-projects`、`resolve`、`spawn`、`status`、`watch`、`batches`、`archive`、`doctor`）
 - `tests/test_dispatch_conversations.py`：零依赖 `unittest` 自动化回归测试套件
 
@@ -93,8 +96,8 @@ python3 -m unittest discover -s ~/.gemini/config/plugins/suggested-replies/tests
 
 ## 隐私与安全说明
 
-- 本插件**不收集、不上传任何遥测数据**，所有会话和项目读写 RPC 均仅直连本机回环接口 `ANTIGRAVITY_LS_ADDRESS`（显式绕过系统代理）。
-- `tracked/` 追踪文件对 `parent_cid` / `conversation_id` 实施严格正则白名单校验（拒绝 `..` 路径穿越），并通过文件锁 + 临时文件 `fsync` + `os.replace` 原子写落盘，遇到损坏 JSON 先备份再重建，不静默清空历史记录。
+- 本插件**不收集、不上传任何遥测数据**，所有会话和项目读写 RPC 均经 `scripts/ls_transport.py` 强制校验为本机 HTTP(S) 回环地址（`localhost` / `127.x` / `::1`），显式禁用系统代理与 30x 重定向，防止环境变量篡改导致 `ANTIGRAVITY_CSRF_TOKEN` 泄露。
+- `tracked/` 追踪文件对 `parent_cid` / `conversation_id` 实施严格正则白名单校验（拒绝 `..` 路径穿越），并通过跨进程互斥锁（取不到锁时拒绝无锁写入）+ 临时文件 `fsync` + `os.replace` 原子写落盘，遇到损坏 JSON 先备份再重建，不静默清空历史记录；追踪写入失败时仍完整输出已创建子对话链接与 `tracking_error`。
 - 路径路由仅接受精确路径与父项目路径匹配，已彻底移除高危的 `path_basename` 盲匹配，防止跨错同名仓库修改代码；`worktree_branch` 严格校验合法 Git 分支名以防参数注入。
 
 ## License

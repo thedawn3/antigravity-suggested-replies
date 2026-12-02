@@ -50,7 +50,7 @@ jobs:
 
       - name: 执行 Python 语法编译检查
         run: |
-          python3 -B -m py_compile scripts/dispatch_conversations.py hooks/session_start.py tests/test_dispatch_conversations.py
+          python3 -B -m py_compile scripts/ls_transport.py scripts/dispatch_conversations.py hooks/session_start.py tests/test_dispatch_conversations.py
 
       - name: 运行全部单元测试
         run: |
