@@ -1302,6 +1302,8 @@ class TestPluginManifestAndDocsContract(unittest.TestCase):
             "shouldFilterSuggestion",
             "Delivery Gap First",
             "is_multi_select: true",
+            "Composable-First",
+            "优先使用多选卡片",
             "禁止给选项强加误导性的 `(Recommended) `",
             "Steering",
         ]:
