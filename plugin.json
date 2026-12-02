@@ -1,0 +1,15 @@
+{
+  "name": "suggested-replies",
+  "displayName": "建议回复与对话派发",
+  "version": "3.0.0",
+  "author": "thedawn3",
+  "homepage": "https://github.com/thedawn3/antigravity-suggested-replies",
+  "repository": "https://github.com/thedawn3/antigravity-suggested-replies",
+  "description": "每轮实质性回复结束后通过原生 ask_question 卡片提供低打扰、反废话的下一步建议；经用户勾选授权后，支持带双向 Handoff 与 Git Worktree 护栏的跨项目/同项目并行子对话派发、SessionStart 防误触拦截、高容错后台 watch 追踪与自动唤醒验收。",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "帮我 review 当前项目的近期改动，结束后在建议卡片中列出可并行派发的修复子对话",
+    "巡检多个关联项目的接口一致性，经我勾选后并行拉起各项目对话并持续监听直至全部完成",
+    "查看当前对话最近派发批次的实时进度、Worktree 提交核验与跳转链接"
+  ]
+}

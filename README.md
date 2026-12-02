@@ -1,0 +1,96 @@
+# Antigravity Suggested Replies（建议回复与跨项目对话派发 v3.0.0）
+
+基于 **Google Antigravity** 官方插件体系的轻量原生插件（零常驻 MCP 进程、零非官方 DOM 注入、仅依赖 Python 3.9+ 标准库）：
+
+1. **低打扰、反废话的原生建议卡片**：每轮实质性回复结束后，通过内置 `ask_question` 展示 2~4 个正交方向的下一步建议（第一人称祈使视角、实体锚定、交付闭环优先、连续跳过 2 轮自适应退避、多选互斥红线），并内置完整静音白名单（子代理、`/swarm`、派发子对话、`agy -p`/自动化/`/goal`、计划审阅态、前置澄清、一次性问答完结等）。
+2. **跨项目 / 本项目子对话并行派发 + 双向 Handoff & Worktree 护栏**：经用户授权后两阶段校验并批量拉起独立对话，杜绝 `path_basename` 跨错仓库与同名项目静默误选；支持 `file_scope` / `non_goals` / `verify_cmd` / `objective_facts`、自动分配唯一 `ag-wt/<batch_id>-<idx>` 分支与四态 `verdict`（`DONE` / `DONE_WITH_CONCERNS` / `NEEDS_CONTEXT` / `BLOCKED`）结构化回传，并做本地只读 Git 提交核验。
+3. **插件级 `SessionStart` 双重防误触护栏**：`spawn` 写入不可变标签 `suppress-followup-card`，配合根目录 `hooks.json` 在子对话/子代理启动时自动注入高优先级系统护栏，防止长上下文或 `/compact` 后误弹卡片阻塞回收。
+4. **高容错后台 `watch` 与全生命周期运维**：增量解析大 `transcript.jsonl`、严格按最新 `USER_INPUT` 防跨轮串味、完整识别 `ERROR_MESSAGE` 与并行 `ask_question`、三元组防抖 + 启动宽限/停滞检测 + 404/瞬时网络故障隔离，提供 `status` / `watch` / `batches`（含 `--discover`） / `archive` / `doctor` 全套子命令。
+
+---
+
+## 安装方式
+
+将本仓库克隆到 Antigravity 全局插件目录即可自动热加载，无需重启客户端：
+
+```bash
+git clone https://github.com/thedawn3/antigravity-suggested-replies.git ~/.gemini/config/plugins/suggested-replies
+```
+
+如需本地源码开发调试，也可采用软链接方式安装：
+
+```bash
+ln -s /path/to/antigravity-suggested-replies ~/.gemini/config/plugins/suggested-replies
+```
+
+启用与开关：
+
+- **UI 管理页**：在 Antigravity **Customizations / Plugins** 中确认启用 **建议回复与对话派发（suggested-replies）**，支持随时实时开关或卸载。
+- **CLI 快捷命令**：
+  ```bash
+  agy plugin enable suggested-replies
+  agy plugin disable suggested-replies
+  ```
+
+---
+
+## 运行要求与跨端边界
+
+- **Python 版本**：需要 **Python 3.9+**（零第三方依赖）。
+- **交互能力边界**：
+  - **Antigravity App / IDE / 交互式 `agy`**：完整支持原生 `ask_question` 卡片与子对话派发监听。
+  - **非交互与自动化环境（`agy -p` / `--print`、`/schedule`、`/automation`、`/swarm`）**：规则自动静默不弹卡片，避免阻塞或污染输出。
+- **跨平台路径**：支持 macOS（APFS 大小写回退 + symlink 解析）、Linux 与 Windows（`file:///C:/...` URI 与 `C:/...` 正斜杠路径）；支持通过 `ANTIGRAVITY_APP_DATA_DIR` 指定数据目录（缺省回退 `~/.gemini/antigravity`）。
+
+---
+
+## 目录结构
+
+- `plugin.json`：插件清单（v3.0.0，严格遵循官方白名单字段）
+- `hooks.json` + `hooks/session_start.py`：插件级 `SessionStart` 防误触护栏（超时 5s，异常静默降级 `{}`）
+- `rules/AGENTS.md`：始终生效的建议回复质量标准、静音白名单、退避与派发授权规则
+- `skills/dispatch-conversations/SKILL.md`：跨项目派发、并行独立性门禁、后台 `watch` 唤醒与四态验收手册
+- `scripts/dispatch_conversations.py`：零依赖 Python 3.9+ 工具（`list-projects`、`resolve`、`spawn`、`status`、`watch`、`batches`、`archive`、`doctor`）
+- `tests/test_dispatch_conversations.py`：零依赖 `unittest` 自动化回归测试套件
+
+---
+
+## 常用命令
+
+```bash
+SCRIPT=~/.gemini/config/plugins/suggested-replies/scripts/dispatch_conversations.py
+
+# 一键环境与本机 LS 连通性自检
+python3 "$SCRIPT" doctor --format table
+
+# 查看左侧已注册项目与本地路径映射
+python3 "$SCRIPT" list-projects --format table
+
+# 查看本对话最近派发批次的实时进度、结构化回传与 Worktree Git 核验
+python3 "$SCRIPT" status
+
+# 后台监听本对话最近派发批次（支持 --only-incomplete 与 --exclude 续监）
+python3 "$SCRIPT" watch
+
+# 查看历史派发批次，或从本机 LS 反向找回丢失追踪记录的派发子对话
+python3 "$SCRIPT" batches
+python3 "$SCRIPT" batches --discover
+
+# 安全归档已完成的派发子对话（保留 transcript）
+python3 "$SCRIPT" archive --only-completed
+
+# 运行零依赖自动化单元测试套件
+python3 -m unittest discover -s ~/.gemini/config/plugins/suggested-replies/tests -v
+```
+
+---
+
+## 隐私与安全说明
+
+- 本插件**不收集、不上传任何遥测数据**，所有会话和项目读写 RPC 均仅直连本机回环接口 `ANTIGRAVITY_LS_ADDRESS`（显式绕过系统代理）。
+- `tracked/` 追踪文件对 `parent_cid` / `conversation_id` 实施严格正则白名单校验（拒绝 `..` 路径穿越），并通过文件锁 + 临时文件 `fsync` + `os.replace` 原子写落盘，遇到损坏 JSON 先备份再重建，不静默清空历史记录。
+- 路径路由仅接受精确路径与父项目路径匹配，已彻底移除高危的 `path_basename` 盲匹配，防止跨错同名仓库修改代码；`worktree_branch` 严格校验合法 Git 分支名以防参数注入。
+
+## License
+
+[MIT](./LICENSE)
