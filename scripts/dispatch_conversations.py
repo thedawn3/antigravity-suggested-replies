@@ -2097,8 +2097,14 @@ def cmd_spawn(args: argparse.Namespace) -> int:
                 break
 
     persisted_batch_id = ""
+    tracking_error = ""
     if not args.dry_run and created_items and parent_cid:
-        persisted_batch_id = append_tracked_batch(parent_cid, created_items, batch_id=batch_id)
+        try:
+            persisted_batch_id = append_tracked_batch(parent_cid, created_items, batch_id=batch_id)
+        except OSError as exc:
+            # 对话已经创建，追踪写入失败不能把它们连同链接一起丢掉：
+            # 照常输出结果并标记追踪缺失，由调用方决定是否重新登记。
+            tracking_error = str(exc)
 
     created_cids = [r["conversation_id"] for r in created_items if r.get("conversation_id")]
     out: dict[str, Any] = {
@@ -2107,6 +2113,8 @@ def cmd_spawn(args: argparse.Namespace) -> int:
         "failed_count": failed_count,
         "results": results,
     }
+    if tracking_error:
+        out["tracking_error"] = tracking_error
     if not args.dry_run and created_cids:
         out["watch_command"] = _build_watch_command(
             created_cids,
@@ -2117,6 +2125,8 @@ def cmd_spawn(args: argparse.Namespace) -> int:
     print(json.dumps(out, ensure_ascii=False, indent=2))
     if not args.dry_run and failed_count > 0:
         return 2 if created_items else 1
+    if tracking_error:
+        return 2
     return 0
 
 
