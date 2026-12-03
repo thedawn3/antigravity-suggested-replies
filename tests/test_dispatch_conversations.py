@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-suggested-replies v3.0.0 零第三方依赖自动化回归单元测试套件。
+suggested-replies v3.1.0 零第三方依赖自动化回归单元测试套件。
 
 运行方式：
     python3 -m unittest discover -s tests -v
@@ -1284,7 +1284,7 @@ class TestSessionStartHook(unittest.TestCase):
         self.assertEqual(json.loads(out_buf2.getvalue()), {})
 
 class TestPluginManifestAndDocsContract(unittest.TestCase):
-    """校验 plugin.json、hooks.json、rules/AGENTS.md 与 SKILL.md 符合官方规范与 v3.0.0 契约。"""
+    """校验 plugin.json、hooks.json、rules/AGENTS.md 与 SKILL.md 符合官方规范与 v3.1.0 契约。"""
 
     OFFICIAL_PLUGIN_FIELDS = {
         "name",
@@ -1304,7 +1304,7 @@ class TestPluginManifestAndDocsContract(unittest.TestCase):
         unknown = set(manifest.keys()) - self.OFFICIAL_PLUGIN_FIELDS
         self.assertEqual(unknown, set(), f"plugin.json 包含非法顶层字段: {unknown}")
         self.assertEqual(manifest["name"], "suggested-replies")
-        self.assertEqual(manifest["version"], "3.0.0")
+        self.assertEqual(manifest["version"], "3.1.0")
         self.assertEqual(len(manifest["suggestedPrompts"]), 3)
         self.assertTrue(all(isinstance(s, str) and s.strip() for s in manifest["suggestedPrompts"]))
         self.assertTrue((PLUGIN_ROOT / manifest["logo"]).is_file())

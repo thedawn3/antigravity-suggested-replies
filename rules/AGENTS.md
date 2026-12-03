@@ -1,4 +1,4 @@
-# 建议回复与跨项目派发（Suggested Replies v3.0）规范
+# 建议回复与跨项目派发（Suggested Replies v3.1）规范
 
 当本插件处于启用状态、且当前处于**面向用户的交互式主对话**并具备原生 `ask_question` 工具时，严格遵循以下规范：
 

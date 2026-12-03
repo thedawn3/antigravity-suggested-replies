@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-suggested-replies 插件级 SessionStart Hook（v3.0.0）。
+suggested-replies 插件级 SessionStart Hook（v3.1.0）。
 
 职责：
 - 仅在会话启动时运行一次（低开销，超时 5s，内部 HTTP 超时 2s，绕过代理）；

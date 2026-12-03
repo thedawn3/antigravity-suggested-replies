@@ -1,4 +1,4 @@
-# Antigravity Suggested Replies（建议回复与跨项目对话派发 v3.0.0）
+# Antigravity Suggested Replies（建议回复与跨项目对话派发 v3.1.0）
 
 **简体中文** | [English](./README_EN.md)
 
@@ -54,7 +54,7 @@ ln -s /path/to/antigravity-suggested-replies ~/.gemini/config/plugins/suggested-
 
 ## 目录结构
 
-- `plugin.json`：插件清单（v3.0.0，严格遵循官方白名单字段）
+- `plugin.json`：插件清单（v3.1.0，严格遵循官方白名单字段）
 - `hooks.json` + `hooks/session_start.py`：插件级 `SessionStart` 防误触护栏（超时 5s，异常静默降级 `{}`）
 - `rules/AGENTS.md`：始终生效的建议回复质量标准、静音白名单、退避与派发授权规则
 - `skills/dispatch-conversations/SKILL.md`：跨项目派发、并行独立性门禁、后台 `watch` 唤醒与四态验收手册

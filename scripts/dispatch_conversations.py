@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Antigravity 跨项目 / 同项目对话批量派发与追踪监听工具（v3.0.0）。
+Antigravity 跨项目 / 同项目对话批量派发与追踪监听工具（v3.1.0）。
 
 功能：
 1. list-projects：列出左侧栏已注册的非 sidecar 项目（id、name、目录路径）。
@@ -56,7 +56,7 @@ except ImportError:  # pragma: no cover - POSIX 平台
     msvcrt = None  # type: ignore[assignment]
 
 
-VERSION = "3.0.0"
+VERSION = "3.1.0"
 
 # 严格 ID 白名单：仅允许字母数字开头，字符集 [A-Za-z0-9._-]，长度 1..128，且拒绝 ".."
 SAFE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")

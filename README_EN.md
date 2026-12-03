@@ -1,4 +1,4 @@
-# Antigravity Suggested Replies & Cross-Project Dispatcher (v3.0.0)
+# Antigravity Suggested Replies & Cross-Project Dispatcher (v3.1.0)
 
 [简体中文](./README.md) | **English**
 
@@ -53,7 +53,7 @@ Enable or toggle:
 
 ## Repository Layout
 
-- `plugin.json`: Plugin manifest (v3.0.0, strictly adhering to official top-level fields)
+- `plugin.json`: Plugin manifest (v3.1.0, strictly adhering to official top-level fields)
 - `hooks.json` + `hooks/session_start.py`: Plugin-level `SessionStart` suppression guardrail (5s timeout, fails open to `{}` on error)
 - `rules/AGENTS.md`: Always-on suggestion card quality standards, silence allowlist, Composable-First multi-select rules, and dispatch authorization gates
 - `skills/dispatch-conversations/SKILL.md`: Cross-project dispatch playbook, parallel independence gate, background `watch` handling, and four-state review workflow
