@@ -290,6 +290,41 @@ class TestTranscriptSummary(unittest.TestCase):
         tr = dc.read_transcript_summary(cid)
         self.assertFalse(tr["waiting_for_user"])
 
+    def test_09b_ask_question_followed_by_injected_user_markdown_system_message(self) -> None:
+        """问答留痕 Hook 注入空正文/user_markdown SYSTEM_MESSAGE 不干扰 waiting_for_user 与 final_response。"""
+        cid = "cid-09b"
+        _write_transcript(
+            self.app_dir,
+            cid,
+            [
+                {"step_index": 0, "type": "USER_INPUT", "status": "DONE", "content": "执行"},
+                {
+                    "step_index": 1,
+                    "type": "PLANNER_RESPONSE",
+                    "status": "DONE",
+                    "tool_calls": [{"id": "q1", "name": "ask_question"}],
+                },
+                {"step_index": 2, "type": "GENERIC", "status": "DONE", "tool_call_id": "q1", "content": "A1: 方案 A"},
+                {
+                    "step_index": 3,
+                    "type": "SYSTEM_MESSAGE",
+                    "status": "DONE",
+                    "content": "",
+                    "metadata": {"user_markdown": "> **已确认：方案选择**\n> - [x] **方案 A**"},
+                },
+                {
+                    "step_index": 4,
+                    "type": "PLANNER_RESPONSE",
+                    "status": "DONE",
+                    "content": "已按方案 A 完成全部修改。",
+                },
+            ],
+        )
+        tr = dc.read_transcript_summary(cid)
+        self.assertFalse(tr["waiting_for_user"])
+        self.assertTrue(tr["has_final_response"])
+        self.assertEqual(tr["final_response"], "已按方案 A 完成全部修改。")
+
     def test_10_ask_question_with_content_fallback_preserved(self) -> None:
         """P0-4：带正文调用 ask_question 后处于 IDLE 时，回退保留正文并标 response_source='with_ask_question'。"""
         cid = "cid-10"

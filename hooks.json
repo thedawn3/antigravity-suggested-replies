@@ -7,5 +7,42 @@
         "timeout": 5
       }
     ]
+  },
+  "suggested-replies-ask-history": {
+    "PostToolUse": [
+      {
+        "matcher": "ask_question",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ./hooks/ask_question_history.py",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostInvocation": [
+      {
+        "type": "command",
+        "command": "python3 ./hooks/ask_question_history.py",
+        "timeout": 5
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python3 ./hooks/ask_question_history.py",
+        "timeout": 5
+      }
+    ]
+  },
+  "suggested-replies-stop-guard": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python3 ./hooks/ask_question_guard.py",
+        "timeout": 5
+      }
+    ]
   }
 }
