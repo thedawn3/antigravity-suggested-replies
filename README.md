@@ -11,7 +11,10 @@
 
 1. **低打扰、反废话的原生建议卡片**：每轮实质性回复结束后，通过内置 `ask_question` 展示 2~4 个正交方向的下一步建议（第一人称祈使视角、实体锚定、交付闭环优先、连续跳过 2 轮自适应退避、可组合路线优先多选与互斥红线），并内置完整静音白名单（子代理、`/swarm`、派发子对话、`agy -p`/自动化/`/goal`、计划审阅态、前置澄清、一次性问答完结等）。
 2. **跨项目 / 本项目子对话并行派发 + 双向 Handoff & Worktree 护栏**：经用户授权后两阶段校验并批量拉起独立对话，杜绝 `path_basename` 跨错仓库与同名项目静默误选；支持 `file_scope` / `non_goals` / `verify_cmd` / `objective_facts`、自动分配唯一 `ag-wt/<batch_id>-<idx>` 分支与四态 `verdict`（`DONE` / `DONE_WITH_CONCERNS` / `NEEDS_CONTEXT` / `BLOCKED`）结构化回传，并做本地只读 Git 提交核验。
-3. **插件级 `SessionStart` 双重防误触护栏**：`spawn` 写入不可变标签 `suppress-followup-card`，配合根目录 `hooks.json` 在子对话/子代理启动时自动注入高优先级系统护栏，防止长上下文或 `/compact` 后误弹卡片阻塞回收。
+3. **插件级生命周期护栏与全站问答留痕**：
+   - `SessionStart`（`hooks/session_start.py`）：`spawn` 写入不可变标签 `suppress-followup-card`，子对话/子代理启动时自动注入高优先级静音护栏，防止长上下文或 `/compact` 后误弹卡片阻塞回收。
+   - **问答历史内联留痕 + 定时会话 `DENY_ALL` 自动降级**（`hooks/ask_question_history.py`）：全站捕获 `ask_question`（覆盖建议卡片、`/grill-me`、`/plan` 等），回答后自动注入零模型 Token 的内联 Markdown 卡片（完整展示原问题、全部选项勾选态与自定义输入，跳过/取消静默不刷屏）；当检测到定时任务/Agent API 会话因 `AUTO_INTERACTION_BEHAVIOR_DENY_ALL` 毫秒级拒弹时，自动降级为内联编号选项清单并阻止模型误报“已取消”。
+   - **`Stop` Hook 防漏弹自愈**（`hooks/ask_question_guard.py`）：精准拦截模型在长回复末尾写出“可以直接勾选 / 如何收尾”或完成实质代码交付却漏发 `ask_question` 的场景，严格遵守防循环与全部静音白名单。
 4. **高容错后台 `watch` 与全生命周期运维**：增量解析大 `transcript.jsonl`、严格按最新 `USER_INPUT` 防跨轮串味、完整识别 `ERROR_MESSAGE` 与并行 `ask_question`、三元组防抖 + 启动宽限/停滞检测 + 404/瞬时网络故障隔离，提供 `status` / `watch` / `batches`（含 `--discover`） / `archive` / `doctor` 全套子命令。
 
 ---
@@ -56,11 +59,13 @@ ln -s /path/to/antigravity-suggested-replies ~/.gemini/config/plugins/suggested-
 
 - `plugin.json`：插件清单（v3.1.0，严格遵循官方白名单字段）
 - `hooks.json` + `hooks/session_start.py`：插件级 `SessionStart` 防误触护栏（超时 5s，异常静默降级 `{}`）
-- `rules/AGENTS.md`：始终生效的建议回复质量标准、静音白名单、退避与派发授权规则
+- `hooks/ask_question_history.py`：`PostToolUse` + `PostInvocation`/`PreInvocation` 问答历史内联留痕（`metadata.user_markdown` 零模型 Token）与定时会话 `DENY_ALL` 编号降级 Hook（支持 `SUGGESTED_REPLIES_DISABLE_ASK_HISTORY=1` 禁用）
+- `hooks/ask_question_guard.py`：`Stop` Hook 漏弹自愈守卫（纯本地零 RPC 静音白名单快筛，支持 `SUGGESTED_REPLIES_DISABLE_STOP_GUARD=1` 禁用）
+- `rules/AGENTS.md`：始终生效的建议回复质量标准、防漏弹铁律、静音白名单、退避与派发授权规则
 - `skills/dispatch-conversations/SKILL.md`：跨项目派发、并行独立性门禁、后台 `watch` 唤醒与四态验收手册
 - `scripts/ls_transport.py`：本机 Language Server 专用回环传输层（强制 HTTP(S) 回环地址校验、禁用代理与 30x 重定向、直拨回环防 DNS Rebinding）
 - `scripts/dispatch_conversations.py`：零依赖 Python 3.9+ 工具（`list-projects`、`resolve`、`spawn`、`status`、`watch`、`batches`、`archive`、`doctor`）
-- `tests/test_dispatch_conversations.py`：零依赖 `unittest` 自动化回归测试套件
+- `tests/test_dispatch_conversations.py` + `tests/test_ask_question_hooks.py`：零依赖 `unittest` 自动化回归测试套件
 
 ---
 

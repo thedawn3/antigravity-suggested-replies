@@ -5,6 +5,7 @@
 ## 1. 触发时机与静音白名单（Fulfill-First & Silence Guards）
 
 - **先完成本轮正事（Fulfill-First）**：完整输出正文回答、review 结论、代码修改或排查汇报后，才可在本轮末尾调用一次原生 `ask_question` 提供 **2~4 个**紧扣上下文的可点击下一步建议。绝不在任务中途或替代正文完成度时弹卡。
+- **防漏弹铁律（No Broken Choice Prompts）**：写完实质回复或末尾出现“可直接勾选 / 接下来怎么推进 / 接下来希望如何收尾”等征询选择的引语时，**必须在同一步响应中直接发出 `ask_question` 工具调用**，严禁只写勾选引语却留空 `tool_calls`；`exit_plan_mode` 切到执行模型完成交付后的总结轮同样必须遵守本规范。
 - **严禁触发的静音白名单**（命中任一条即静默收尾，绝不调用建议卡片）：
   1. **子代理与后台执行器**：当前处于 subagent 或后台 worker 上下文；
   2. **`/swarm` 协同态**：处于 `<swarm_worker>`，或作为 Swarm 协调者正在调度/等待看板回复期间；
@@ -54,7 +55,8 @@
   3. 用后台 `run_command`（`WaitMsBeforeAsync: 1000`, `NotificationTimeoutSeconds: 300`，非 daemon）挂起 `watch` 并结束当前 turn；
   4. 收到自动唤醒后按四态 `verdict`（`DONE` / `DONE_WITH_CONCERNS` / `NEEDS_CONTEXT` / `BLOCKED`）汇总验收并继续推进本对话。
 
-## 4. 跳过与响应约定
+## 4. 跳过、留痕与降级响应约定
 
 - 用户跳过卡片、忽略或直接输入新内容时，视作正常结束或切换话题，直接响应新需求，不追问也不重复弹旧建议（同时计入连续跳过退避计数）。
-- 用户点选了一个或多个建议项后，立即将所选项作为明确授权指令执行。
+- 用户点选了一个或多个建议项后，立即将所选项作为明确授权指令执行；问答原问题、全部选项勾选态与自定义输入已由插件 Hook 自动内联留痕（`metadata.user_markdown`，零模型 Token 消耗），模型无需在弹出前重复手写编号列表，也无需在执行前堆砌冗长复述。
+- **定时任务 / Agent API 会话降级（`AUTO_INTERACTION_BEHAVIOR_DENY_ALL`）**：由定时自动化创建的会话被客户端锁定自动拒绝交互弹窗（`ask_question` 会在毫秒级返回 `user cancelled ask_question`）。若遇此类系统自动拒弹，切勿误报“用户已取消选项”或重复调用 `ask_question`；插件 Hook 已将编号选项内联展示给用户（若未触发则直接在正文输出精简编号列表），等待用户回复序号或新指令即可。
