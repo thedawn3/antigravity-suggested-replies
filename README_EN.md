@@ -1,4 +1,4 @@
-# Antigravity Suggested Replies & Cross-Project Dispatcher (v3.1.0)
+# Antigravity Suggested Replies & Cross-Project Dispatcher (v3.2.0)
 
 [简体中文](./README.md) | **English**
 
@@ -9,12 +9,12 @@
 
 A lightweight, official-spec plugin for **Google Antigravity** (zero background MCP daemons, zero unofficial DOM injection, pure Python 3.9+ standard library):
 
-1. **Low-Noise, Anti-Fluff Native Suggestion Cards**: After completing a substantive reply, presents 2–4 orthogonal next-step actions via Antigravity's native `ask_question` UI (first-person imperative phrasing, concrete entity anchoring, Delivery Gap First, 2-turn skip backoff, Composable-First multi-select preference with mutual-exclusivity guardrails), plus a strict silence allowlist (subagents, `/swarm`, dispatched child conversations, `agy -p` / automations / `/goal`, plan review artifacts, upfront clarifications, and clean one-off lookups).
+1. **Allowlist-First, Silence-by-Default Native Suggestion Cards**: Actively invokes native `ask_question` cards only in two high-value scenarios—upfront decisions/high-impact confirmations and unclosed mainline delivery gaps (`Delivery Gap First`)—staying silent on read-only lookups and already closed turns. Enforces Goal Anchor titles, 2–3 focused options, strict Anti-Scope-Creep guardrails, Scoped Multi-Select with mutual-exclusivity checks, a 2-turn pure-click Click Cooldown plus 2-turn skip backoff, and the full 9-category silence allowlist (subagents, `/swarm`, dispatched child conversations, `agy -p` / automations / `/goal`, plan review artifacts, upfront clarifications, and clean one-off lookups).
 2. **Cross-Project & Worktree Parallel Dispatch + Bidirectional Handoff**: With explicit user authorization, validates and spawns independent conversations directly under target sidebar projects (or the current project) without `path_basename` cross-repo misrouting or silent duplicate-name collisions. Supports structured `file_scope` / `non_goals` / `verify_cmd` / `objective_facts`, unique `ag-wt/<batch_id>-<idx>` Git worktree guardrails, four-state `verdict` (`DONE` / `DONE_WITH_CONCERNS` / `NEEDS_CONTEXT` / `BLOCKED`) parsing, and read-only Git commit verification.
 3. **Plugin-Level Lifecycle Guardrails & Inline Q&A History**:
    - `SessionStart` (`hooks/session_start.py`): `spawn` attaches immutable `suppress-followup-card` tags to inject high-priority suppression instructions at session start—preventing dispatched child conversations or subagents/swarm workers from blocking parent collection after long runs or `/compact`.
    - **Inline `ask_question` History & `DENY_ALL` Graceful Downgrade** (`hooks/ask_question_history.py`): Captures every `ask_question` across the app (suggestion cards, `/grill-me`, `/plan`, etc.) and persists a zero-model-token inline Markdown card (`metadata.user_markdown`) showing the original question, all options with checked/unchecked states, and custom write-in input (silent on skip/cancel). When automation-originated (`CORTEX_TRAJECTORY_SOURCE_AGENT_API`) sessions auto-reject `ask_question` via `AUTO_INTERACTION_BEHAVIOR_DENY_ALL`, automatically renders a numbered inline fallback list and stops the model from falsely apologizing for user cancellation.
-   - **`Stop` Hook Missed-Card Recovery** (`hooks/ask_question_guard.py`): Catches turns where the model ends a long reply inviting option selection or finishes a substantive edit/plan delivery without calling `ask_question`, strictly honoring anti-loop and all silence guards.
+   - **`Stop` Hook Tier-1-Only Recovery & Zero-False-Positive Guard** (`hooks/ask_question_guard.py`): Removes aggressive Tier 2 forced prompts and recovers only Tier 1 missed calls where the reply tail explicitly invites selecting options; combines 32KB head + tail scanning for long dispatched/subagent transcripts, local `DENY_ALL` history fast-filtering, and a 2-turn pure-click cooldown to prevent false positives on non-main and automated sessions.
 4. **Resilient Background `watch` & Full Lifecycle CLI**: Incremental parsing for large `transcript.jsonl` files, strict latest-`USER_INPUT` turn isolation, accurate `ERROR_MESSAGE` and parallel `ask_question` detection, triplet debouncing, startup grace / stall detection, single-conversation 404 & transient network fault isolation, plus `list-projects`, `resolve`, `spawn`, `status`, `watch`, `batches` (`--discover`), `archive`, and `doctor` commands.
 
 ---
@@ -56,15 +56,16 @@ Enable or toggle:
 
 ## Repository Layout
 
-- `plugin.json`: Plugin manifest (v3.1.0, strictly adhering to official top-level fields)
+- `plugin.json`: Plugin manifest (v3.2.0, strictly adhering to official top-level fields)
 - `hooks.json` + `hooks/session_start.py`: Plugin-level `SessionStart` suppression guardrail (5s timeout, fails open to `{}` on error)
 - `hooks/ask_question_history.py`: `PostToolUse` + `PostInvocation`/`PreInvocation` hook for inline Q&A history (`metadata.user_markdown`, zero model tokens) and automation `DENY_ALL` numbered fallback (opt-out via `SUGGESTED_REPLIES_DISABLE_ASK_HISTORY=1`)
-- `hooks/ask_question_guard.py`: `Stop` hook for missed-card self-recovery with zero-RPC local silence fast-path (opt-out via `SUGGESTED_REPLIES_DISABLE_STOP_GUARD=1`)
-- `rules/AGENTS.md`: Always-on suggestion card quality standards, anti-omission rule, silence allowlist, Composable-First multi-select rules, and dispatch authorization gates
+- `hooks/ask_question_guard.py`: Tier-1-only `Stop` hook for missed-card recovery with head+tail scanning, local `DENY_ALL` fast-filtering, and 2-turn pure-click cooldown (opt-out via `SUGGESTED_REPLIES_DISABLE_STOP_GUARD=1`)
+- `rules/AGENTS.md`: Always-on Allowlist-First trigger rules, Goal Anchor & Anti-Scope-Creep standards, Scoped Multi-Select guardrails, 2-turn Click Cooldown / skip backoff, and dispatch authorization gates
 - `skills/dispatch-conversations/SKILL.md`: Cross-project dispatch playbook, parallel independence gate, background `watch` handling, and four-state review workflow
 - `scripts/ls_transport.py`: Loopback-only HTTP(S) transport for the local Language Server (strict loopback host validation, no proxy, no 30x redirects, direct loopback dialing against DNS rebinding)
 - `scripts/dispatch_conversations.py`: Zero-dependency Python 3.9+ CLI (`list-projects`, `resolve`, `spawn`, `status`, `watch`, `batches`, `archive`, `doctor`)
-- `tests/test_dispatch_conversations.py` + `tests/test_ask_question_hooks.py`: Zero-dependency `unittest` regression suite
+- `scripts/audit_capsule_metrics.py`: Zero-dependency, strictly PII-free local capsule metrics auditor (aggregates emission density, multi-select all-checked rate, exclusive-hint violations, click chains, and Stop Guard false-positive rate)
+- `tests/test_dispatch_conversations.py` + `tests/test_ask_question_hooks.py` + `tests/test_audit_capsule_metrics.py`: Zero-dependency `unittest` regression suite
 
 ---
 
@@ -91,6 +92,9 @@ python3 "$SCRIPT" batches --discover
 
 # Safely archive completed dispatched conversations (preserves transcripts)
 python3 "$SCRIPT" archive --only-completed
+
+# Audit recent capsule health metrics (strictly PII-free; supports --days / --since / --format json)
+python3 ~/.gemini/config/plugins/suggested-replies/scripts/audit_capsule_metrics.py --days 14 --format table
 
 # Run zero-dependency regression test suite
 python3 -m unittest discover -s ~/.gemini/config/plugins/suggested-replies/tests -v
