@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-suggested-replies v3.1.0 零第三方依赖自动化回归单元测试套件。
+suggested-replies v3.2.0 零第三方依赖自动化回归单元测试套件。
 
 运行方式：
     python3 -m unittest discover -s tests -v
@@ -1319,7 +1319,7 @@ class TestSessionStartHook(unittest.TestCase):
         self.assertEqual(json.loads(out_buf2.getvalue()), {})
 
 class TestPluginManifestAndDocsContract(unittest.TestCase):
-    """校验 plugin.json、hooks.json、rules/AGENTS.md 与 SKILL.md 符合官方规范与 v3.1.0 契约。"""
+    """校验 plugin.json、hooks.json、rules/AGENTS.md 与 SKILL.md 符合官方规范与 v3.2.0 契约。"""
 
     OFFICIAL_PLUGIN_FIELDS = {
         "name",
@@ -1339,7 +1339,8 @@ class TestPluginManifestAndDocsContract(unittest.TestCase):
         unknown = set(manifest.keys()) - self.OFFICIAL_PLUGIN_FIELDS
         self.assertEqual(unknown, set(), f"plugin.json 包含非法顶层字段: {unknown}")
         self.assertEqual(manifest["name"], "suggested-replies")
-        self.assertEqual(manifest["version"], "3.1.0")
+        self.assertEqual(manifest["version"], "3.2.0")
+        self.assertEqual(dc.VERSION, "3.2.0")
         self.assertEqual(len(manifest["suggestedPrompts"]), 3)
         self.assertTrue(all(isinstance(s, str) and s.strip() for s in manifest["suggestedPrompts"]))
         self.assertTrue((PLUGIN_ROOT / manifest["logo"]).is_file())
@@ -1361,20 +1362,28 @@ class TestPluginManifestAndDocsContract(unittest.TestCase):
     def test_rules_agents_md_key_clauses(self) -> None:
         text = (PLUGIN_ROOT / "rules" / "AGENTS.md").read_text(encoding="utf-8")
         for keyword in [
+            "Allowlist-First",
+            "Delivery Gap First",
+            "Anti-Scope-Creep",
+            "Goal Anchor",
+            "Scoped Multi-Select",
+            "Click Cooldown",
+            "question",
+            "is_multi_select: true",
             "/swarm",
             "agy -p",
             "RequestFeedback: true",
             "suppress-followup-card",
-            "连续 **2 轮**",
             "shouldFilterSuggestion",
-            "Delivery Gap First",
-            "is_multi_select: true",
-            "Composable-First",
-            "优先使用多选卡片",
-            "禁止给选项强加误导性的 `(Recommended) `",
             "Steering",
+            "禁止给选项强加误导性的 `(Recommended) `",
         ]:
             self.assertIn(keyword, text, f"rules/AGENTS.md 缺少关键条款: {keyword}")
+        for removed in [
+            "Composable-First",
+            "优先使用多选卡片",
+        ]:
+            self.assertNotIn(removed, text, f"rules/AGENTS.md 仍残留已废除条款: {removed}")
 
     def test_skill_md_key_clauses(self) -> None:
         text = (PLUGIN_ROOT / "skills" / "dispatch-conversations" / "SKILL.md").read_text(encoding="utf-8")
