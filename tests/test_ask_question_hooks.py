@@ -775,8 +775,8 @@ class TestAskQuestionGuardStopHook(unittest.TestCase):
             ):
                 self.assertEqual(aqg.should_guard_stop(self._base_payload(tr_basic, text)), {})
 
-    def test_05_over_300kb_dispatched_conversation_head_scan_is_silent(self) -> None:
-        """回归 ①：>300KB 超长派发子对话（开头含 suppress-followup-card）通过头部 32KB 扫描静默返回 {}。"""
+    def test_05_over_1mb_dispatched_conversation_head_scan_is_silent(self) -> None:
+        """回归 ①：超过 1MB（>TRANSCRIPT_SCAN_BYTES）的超长派发子对话通过头部 32KB 扫描静默返回 {}。"""
         text = "全部步骤执行完毕。接下来希望如何收尾？可以直接勾选："
         rows: List[Dict[str, Any]] = [
             {
@@ -791,14 +791,18 @@ class TestAskQuestionGuardStopHook(unittest.TestCase):
                 "content": "执行独立子任务",
             },
         ]
-        # 填充超过 300KB 的普通日志记录，使开头远超尾部 256KB 窗口
-        filler = "log-entry-data-" * 120
-        for idx in range(2, 185):
+        # 填充超过 1MB 的普通日志记录，确保头部标记严格落在尾部 1MB 窗口之外
+        filler = "log-entry-data-" * 200
+        for idx in range(2, 400):
             rows.append({"step_index": idx, "type": "GENERIC", "status": "DONE", "content": filler})
-        rows.append({"step_index": 185, "type": "PLANNER_RESPONSE", "content": text})
+        rows.append({"step_index": 400, "type": "PLANNER_RESPONSE", "content": text})
 
         tr = _write_jsonl(self.tmp / "long_dispatched.jsonl", rows)
-        self.assertGreater(tr.stat().st_size, 300 * 1024)
+        self.assertGreater(tr.stat().st_size, aqg.TRANSCRIPT_SCAN_BYTES)
+        tail_recs = aqg._read_tail_records(str(tr))
+        self.assertFalse(any("suppress-followup-card" in str(r.get("content") or "") for r in tail_recs))
+        head_recs = aqg._read_head_records(str(tr))
+        self.assertTrue(any("suppress-followup-card" in str(r.get("content") or "") for r in head_recs))
         self.assertEqual(aqg.should_guard_stop(self._base_payload(tr, text)), {})
 
         # 通用自动化/无头首条输入特征同样判非交互
@@ -817,7 +821,7 @@ class TestAskQuestionGuardStopHook(unittest.TestCase):
             self.assertEqual(aqg.should_guard_stop(self._base_payload(tr_auto, text)), {})
 
     def test_06_system_source_subagent_and_no_explicit_user_are_silent(self) -> None:
-        """回归 ②：首条 USER_INPUT 为 source='SYSTEM' 的子代理，或无 USER_EXPLICIT 且 lastUserInput 为空 -> {}。"""
+        """回归 ②：source='SYSTEM' 子代理、真实无 USER_INPUT 信封子代理（即使 lastUserInput 非空）及无头会话均静默 {}。"""
         text = "子任务检查完成。接下来希望如何收尾？可以直接勾选："
         tr_sys = _write_jsonl(
             self.tmp / "subagent_sys.jsonl",
@@ -828,16 +832,43 @@ class TestAskQuestionGuardStopHook(unittest.TestCase):
         )
         self.assertEqual(aqg.should_guard_stop(self._base_payload(tr_sys, text)), {})
 
-        # 无 USER_EXPLICIT 记录且 lastUserInput 为空也判非交互
-        tr_no_user = _write_jsonl(
-            self.tmp / "no_explicit_user.jsonl",
+        # 真实子代理结构：无 USER_INPUT，首条为 SYSTEM_MESSAGE 含 [Message] sender=<uuid> 信封，随后直接 PLANNER_RESPONSE
+        tr_real_subagent = _write_jsonl(
+            self.tmp / "subagent_envelope.jsonl",
+            [
+                {
+                    "step_index": 0,
+                    "type": "SYSTEM_MESSAGE",
+                    "source": "SYSTEM",
+                    "content": (
+                        "[Message] timestamp=2026-12-14T18:00:00Z "
+                        "sender=14577760-3785-4507-9b48-287c82760781 "
+                        "priority=MESSAGE_PRIORITY_HIGH content=请执行子任务"
+                    ),
+                },
+                {"step_index": 1, "type": "PLANNER_RESPONSE", "content": text},
+            ],
+        )
+        # 即使 Stop payload 带非空 lastUserInput 也必须判非交互返回 {}
+        self.assertEqual(
+            aqg.should_guard_stop(self._base_payload(tr_real_subagent, text, lastUserInput="非空用户输入")),
+            {},
+        )
+
+        # 无 USER_INPUT 且无信封，但头部已直接出现 PLANNER_RESPONSE -> 无论 lastUserInput 是否为空一律判非交互
+        tr_no_user_with_pr = _write_jsonl(
+            self.tmp / "no_user_direct_pr.jsonl",
             [
                 {"step_index": 0, "type": "SYSTEM_MESSAGE", "content": "bootstrapping headless worker"},
                 {"step_index": 1, "type": "PLANNER_RESPONSE", "content": text},
             ],
         )
         self.assertEqual(
-            aqg.should_guard_stop(self._base_payload(tr_no_user, text, lastUserInput="")),
+            aqg.should_guard_stop(self._base_payload(tr_no_user_with_pr, text, lastUserInput="非空用户输入")),
+            {},
+        )
+        self.assertEqual(
+            aqg.should_guard_stop(self._base_payload(tr_no_user_with_pr, text, lastUserInput="")),
             {},
         )
 
@@ -952,7 +983,26 @@ class TestAskQuestionGuardStopHook(unittest.TestCase):
         )
         self.assertEqual(aqg.should_guard_stop(self._base_payload(tr_two_clicks, text)), {})
 
-        # C. 新的 USER_EXPLICIT 显式输入重置冷却计数 -> 重新允许 Tier 1 自愈
+        # C. 超过 300KB 输出的 2 轮长对话在 1MB 尾部窗口下仍准确触发 Click Cooldown
+        self.assertEqual(aqg.TRANSCRIPT_SCAN_BYTES, 1024 * 1024)
+        big_output = "build-log-line-" * 12000  # ~180KB/条，两轮合计 >360KB（超旧 256KB 窗口但在 1MB 内）
+        tr_large_two_clicks = _write_jsonl(
+            self.tmp / "large_two_clicks.jsonl",
+            [
+                {"step_index": 0, "type": "USER_INPUT", "source": "USER_EXPLICIT", "content": "执行长任务"},
+                {"step_index": 1, "type": "PLANNER_RESPONSE", "tool_calls": [{"id": "q1", "name": "ask_question"}]},
+                {"step_index": 2, "type": "GENERIC", "status": "DONE", "tool_call_id": "q1", "content": "A1: 选项 1"},
+                {"step_index": 3, "type": "GENERIC", "status": "DONE", "content": big_output},
+                {"step_index": 4, "type": "PLANNER_RESPONSE", "tool_calls": [{"id": "q2", "name": "ask_question"}]},
+                {"step_index": 5, "type": "GENERIC", "status": "DONE", "tool_call_id": "q2", "content": "A1: 选项 2"},
+                {"step_index": 6, "type": "GENERIC", "status": "DONE", "content": big_output},
+                {"step_index": 7, "type": "PLANNER_RESPONSE", "content": text},
+            ],
+        )
+        self.assertGreater(tr_large_two_clicks.stat().st_size, 350 * 1024)
+        self.assertEqual(aqg.should_guard_stop(self._base_payload(tr_large_two_clicks, text)), {})
+
+        # D. 新的 USER_EXPLICIT 显式输入重置冷却计数 -> 重新允许 Tier 1 自愈
         tr_reset = _write_jsonl(
             self.tmp / "two_clicks_reset.jsonl",
             [
@@ -1013,6 +1063,29 @@ class TestAskQuestionGuardStopHook(unittest.TestCase):
         self.assertEqual(len(head_records), 1)
         self.assertIn("suppress-followup-card", head_records[0]["content"])
         self.assertEqual(aqg.should_guard_stop(self._base_payload(tr, tail_text)), {})
+
+    def test_10_generic_tool_output_with_swarm_literals_does_not_false_silence(self) -> None:
+        """回归 ⑥：普通主对话读取源码（GENERIC 工具输出含 <swarm_worker> / sidecar://swarm/ 字面量）不误判 has_swarm。"""
+        text = "源码审查完毕。需要往哪几个方向推进？可以直接勾选："
+        tr = _write_jsonl(
+            self.tmp / "generic_swarm_literals.jsonl",
+            [
+                {"step_index": 0, "type": "USER_INPUT", "source": "USER_EXPLICIT", "content": "帮我看下守卫脚本代码"},
+                {"step_index": 1, "type": "PLANNER_RESPONSE", "tool_calls": [{"id": "r1", "name": "read_file"}]},
+                {
+                    "step_index": 2,
+                    "type": "GENERIC",
+                    "status": "DONE",
+                    "content": (
+                        "HEAD_NON_INTERACTIVE_MARKERS = ('<swarm_worker>', 'suppress-followup-card')\n"
+                        "if 'sidecar://swarm/' in content: has_swarm = True"
+                    ),
+                },
+                {"step_index": 3, "type": "PLANNER_RESPONSE", "content": text},
+            ],
+        )
+        out = aqg.should_guard_stop(self._base_payload(tr, text))
+        self.assertEqual(out.get("decision"), "continue")
 
 
 if __name__ == "__main__":

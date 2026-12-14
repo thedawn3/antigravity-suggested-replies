@@ -4,7 +4,7 @@ suggested-replies v3.2.0 Stop Hook 漏弹自愈守卫（Python 3.9+）。
 
 职责：
 - 在主会话正常结束（terminationReason == NO_TOOL_CALL、fullyIdle == True、continuationActive == False）时运行；
-- 纯本地零 RPC 头尾双段快筛（头部 32KB + 尾部 256KB），仅保留 Tier 1 显式漏弹自愈
+- 纯本地零 RPC 头尾双段快筛（头部 32KB + 尾部 1MB），仅保留 Tier 1 显式漏弹自愈
   （正文末尾 260 字明确出现勾选/选择引语却漏调 ask_question，且未命中阻塞态或计划审阅等待态），
   不再对长交付总结强推补弹；
 - 严格遵守全部静音白名单：非交互/子代理/无头自动化会话、/swarm 协同态、suppress-followup-card
@@ -41,7 +41,7 @@ from ls_transport import ls_base_url, ls_opener  # noqa: E402
 DISABLE_ENV = "SUGGESTED_REPLIES_DISABLE_STOP_GUARD"
 RPC_TIMEOUT_SECONDS = 2.0
 TRANSCRIPT_HEAD_BYTES = 32 * 1024
-TRANSCRIPT_SCAN_BYTES = 256 * 1024
+TRANSCRIPT_SCAN_BYTES = 1024 * 1024
 CLICK_COOLDOWN_THRESHOLD = 2
 DENY_ALL_MAX_DURATION_SECONDS = 2.0
 SUPPRESS_TAGS = {"suppress-followup-card", "dispatched"}
@@ -52,6 +52,11 @@ HEAD_NON_INTERACTIVE_MARKERS = (
     "suggested-replies 会话级",
     "parentConversationId=",
     "<SUBAGENT_TASK>",
+)
+
+SUBAGENT_ENVELOPE_RE = re.compile(
+    r"\[Message\]\s+timestamp=\S+\s+sender=[0-9a-f-]{8,}",
+    re.IGNORECASE,
 )
 
 AUTOMATION_HEAD_RE = re.compile(
@@ -154,7 +159,7 @@ def _read_head_records(transcript_path: str) -> List[Dict[str, Any]]:
 
 
 def _read_tail_records(transcript_path: str) -> List[Dict[str, Any]]:
-    """从文件末尾读取最多 TRANSCRIPT_SCAN_BYTES（256KB），大文件丢弃开头不完整残行。"""
+    """从文件末尾读取最多 TRANSCRIPT_SCAN_BYTES（1MB），大文件丢弃开头不完整残行。"""
     candidates = resolve_transcript_candidates(transcript_path)
     if not candidates:
         return []
@@ -190,13 +195,18 @@ def _is_non_interactive_head(
 ) -> bool:
     """
     基于头部 32KB 扫描识别非交互/子代理/派发/自动化无头会话。
-    即使超长对话（>256KB）头部超出尾部窗口，也能零 RPC 准确拦截。
+    即使超长对话（>1MB）头部超出尾部窗口，也能零 RPC 准确拦截。
     """
     for rec in head_records[:12]:
+        rec_type = rec.get("type")
+        if rec_type not in ("SYSTEM_MESSAGE", "USER_INPUT"):
+            continue
         content = str(rec.get("content") or "")
         for marker in HEAD_NON_INTERACTIVE_MARKERS:
             if marker in content:
                 return True
+        if rec_type == "SYSTEM_MESSAGE" and SUBAGENT_ENVELOPE_RE.search(content):
+            return True
 
     first_user_input: Optional[Dict[str, Any]] = None
     for rec in head_records:
@@ -212,6 +222,9 @@ def _is_non_interactive_head(
         if AUTOMATION_HEAD_RE.search(raw_content) or AUTOMATION_HEAD_RE.search(extracted):
             return True
     elif head_records:
+        # 无任何 USER_INPUT 即已出现 PLANNER_RESPONSE（如子代理/系统唤醒会话），无论 last_user_input 是否为空一律判非交互
+        if any(rec.get("type") == "PLANNER_RESPONSE" for rec in head_records):
+            return True
         has_explicit = any(
             rec.get("type") == "USER_INPUT" and rec.get("source") == "USER_EXPLICIT"
             for rec in head_records
@@ -431,8 +444,10 @@ def _analyze_current_turn(
     last_ask_result_idx: Optional[int] = None
     has_swarm = False
 
-    # 兼容直接单测调用：同步检查前 10 条是否存在子对话/swarm 护栏痕迹
+    # 兼容直接单测调用：仅检查前 10 条 SYSTEM_MESSAGE/USER_INPUT 是否存在子对话/swarm 护栏痕迹（不扫描 GENERIC 工具输出）
     for rec in records[:10]:
+        if rec.get("type") not in ("SYSTEM_MESSAGE", "USER_INPUT"):
+            continue
         c = str(rec.get("content") or "")
         if "<swarm_worker>" in c or "suppress-followup-card" in c or "suggested-replies 会话级" in c:
             has_swarm = True
@@ -441,10 +456,13 @@ def _analyze_current_turn(
     # 在最近 USER_EXPLICIT 之后扫描：统计已作答点卡次数、定位最近一次卡片结果步，并检查 /swarm 态
     for idx in range(user_turn_start, len(records)):
         rec = records[idx]
-        content = str(rec.get("content") or "")
-        if "<swarm_worker>" in content or "sidecar://swarm/" in content:
-            has_swarm = True
-        if rec.get("type") != "PLANNER_RESPONSE":
+        rec_type = rec.get("type")
+        if rec_type in ("SYSTEM_MESSAGE", "USER_INPUT"):
+            content = str(rec.get("content") or "")
+            if "<swarm_worker>" in content or "sidecar://swarm/" in content:
+                has_swarm = True
+            continue
+        if rec_type != "PLANNER_RESPONSE":
             continue
         tcs = rec.get("tool_calls") or []
         for tc in tcs:
