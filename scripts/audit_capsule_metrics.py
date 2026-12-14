@@ -38,7 +38,7 @@ AUTOMATION_PROMPT_RE = re.compile(
     r"(全自动流水线|只读审计与提案流水线|\[AUTOMATION\b|scheduled automation|headless mode|\bagy\s+-p\b)",
     re.IGNORECASE,
 )
-STOP_GUARD_MARKER = "suggested-replies 漏弹兜底"
+STOP_GUARD_MARKER_RE = re.compile(r"suggested-replies(?:\s+v\d+(?:\.\d+)*)?\s+漏弹兜底")
 DENY_ALL_MARKERS = ("AUTO_INTERACTION_BEHAVIOR_DENY_ALL", "suggested-replies 降级护栏")
 HEAD_SCAN_LIMIT = 12
 DENY_ALL_MAX_SECONDS = 2.0
@@ -617,7 +617,7 @@ def _count_stop_guard_firings(records: Sequence[Dict[str, Any]]) -> int:
         if rec.get("type") != "SYSTEM_MESSAGE":
             continue
         content = str(rec.get("content") or "")
-        if STOP_GUARD_MARKER in content:
+        if STOP_GUARD_MARKER_RE.search(content):
             count += 1
     return count
 

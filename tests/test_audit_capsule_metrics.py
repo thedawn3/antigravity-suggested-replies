@@ -716,6 +716,69 @@ class TestAuditCapsuleMetricsIntegration(unittest.TestCase):
         self.assertNotIn("SECRET_PROMPT_TOKEN_XYZ", proc.stdout)
         self.assertNotIn("SECRET_DIR_TOKEN_555", proc.stdout)
 
+    def test_07_stop_guard_v32_and_legacy_marker_compat(self) -> None:
+        """Stop Guard 触发统计同时兼容 v3.1、v3.2 与 v3.2.0 文案，且忽略 GENERIC 源码回显。"""
+        now_ts = time.time()
+        # 主会话触发 1 次 v3.2 与 1 次历史 v3.1，并含 1 条 GENERIC 源码读取（不应误计）
+        _write_transcript(
+            self.brain_dir,
+            "conv-main-sg-v32",
+            [
+                _user_explicit("检查代码改动"),
+                {
+                    "type": "SYSTEM_MESSAGE",
+                    "source": "SYSTEM",
+                    "status": "DONE",
+                    "content": "【suggested-replies v3.2 漏弹兜底】请直接调用 ask_question。",
+                },
+                {
+                    "type": "SYSTEM_MESSAGE",
+                    "source": "SYSTEM",
+                    "status": "DONE",
+                    "content": "【suggested-replies 漏弹兜底】旧版文案兼容验证。",
+                },
+                {
+                    "type": "GENERIC",
+                    "source": "MODEL",
+                    "status": "DONE",
+                    "content": "read_file: 【suggested-replies v3.2 漏弹兜底】",
+                },
+            ],
+            mtime=now_ts,
+        )
+        # 子代理误报 1 次 v3.2 与 1 次 v3.2.0
+        _write_transcript(
+            self.brain_dir,
+            "conv-subagent-sg-v32",
+            [
+                {
+                    "type": "SYSTEM_MESSAGE",
+                    "source": "SYSTEM",
+                    "status": "DONE",
+                    "content": "<SUBAGENT_TASK>readonly check</SUBAGENT_TASK>",
+                },
+                {
+                    "type": "SYSTEM_MESSAGE",
+                    "source": "SYSTEM",
+                    "status": "DONE",
+                    "content": "【suggested-replies v3.2 漏弹兜底】子代理误报。",
+                },
+                {
+                    "type": "SYSTEM_MESSAGE",
+                    "source": "SYSTEM",
+                    "status": "DONE",
+                    "content": "【suggested-replies v3.2.0 漏弹兜底】子代理误报二。",
+                },
+            ],
+            mtime=now_ts,
+        )
+
+        report = acm.audit_brain_dir(self.brain_dir, since_ts=now_ts - 3600)
+        self.assertEqual(report["stop_guard"]["total_firings"], 4)
+        self.assertEqual(report["stop_guard"]["false_positives_non_main"], 2)
+        self.assertAlmostEqual(report["stop_guard"]["false_positive_rate"], 0.5, places=4)
+        self.assertEqual(report["health_checks"]["stop_guard_fp_rate"]["status"], "WARN")
+
 
 if __name__ == "__main__":
     unittest.main()
